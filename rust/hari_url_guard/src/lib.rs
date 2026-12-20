@@ -124,9 +124,9 @@ pub extern "system" fn Java_com_haricalcx_haribrowser_security_RustUrlNativeBrid
     _this: JObject<'local>,
     raw_url: JString<'local>,
 ) -> jint {
-    // jni 0.22 keeps the FFI-safe environment separate from the API-bearing
-    // Env. Keep all JNI operations inside the scoped closure; its error
-    // policy logs JNI failures and returns jint::default() (INVALID).
+    // Only EnvUnowned is FFI-safe for the native-method argument. Upgrade it
+    // to Env only inside this closure so the borrowed environment cannot escape;
+    // JNI errors and panics are logged and mapped to jint::default() (INVALID).
     unowned_env
         .with_env(|env| -> jni::errors::Result<jint> {
             let java_string = env.get_string(&raw_url)?;
