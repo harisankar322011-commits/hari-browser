@@ -117,7 +117,9 @@ fn valid_port(value: &str) -> bool {
 /// Keep this component isolated until Android-device runtime tests confirm
 /// that Kotlin/JNI signatures, packaging, and supported ABIs work as expected.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_haricalcx_haribrowser_security_RustUrlNativeBridge_classifyUrl<'local>(
+pub extern "system" fn Java_com_haricalcx_haribrowser_security_RustUrlNativeBridge_classifyUrl<
+    'local,
+>(
     mut unowned_env: EnvUnowned<'local>,
     _this: JObject<'local>,
     raw_url: JString<'local>,
