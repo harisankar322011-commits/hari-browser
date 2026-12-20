@@ -1,6 +1,6 @@
 use jni::objects::{JObject, JString};
 use jni::sys::jint;
-use jni::JNIEnv;
+use jni::EnvUnowned;
 use url::Url;
 
 const INVALID: jint = 0;
@@ -117,18 +117,23 @@ fn valid_port(value: &str) -> bool {
 /// Keep this component isolated until Android-device runtime tests confirm
 /// that Kotlin/JNI signatures, packaging, and supported ABIs work as expected.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_haricalcx_haribrowser_security_RustUrlNativeBridge_classifyUrl(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    raw_url: JString<'_>,
+pub extern "system" fn Java_com_haricalcx_haribrowser_security_RustUrlNativeBridge_classifyUrl<
+    'local,
+>(
+    mut unowned_env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    raw_url: JString<'local>,
 ) -> jint {
-    let java_string = match env.get_string(&raw_url) {
-        Ok(value) => value,
-        Err(_) => return INVALID,
-    };
-
-    let raw_url: String = java_string.into();
-    classify_url(&raw_url)
+    // Only EnvUnowned is FFI-safe for the native-method argument. Upgrade it
+    // to Env only inside this closure so the borrowed environment cannot escape;
+    // JNI errors and panics are logged and mapped to jint::default() (INVALID).
+    unowned_env
+        .with_env(|env| -> jni::errors::Result<jint> {
+            let java_string = env.get_string(&raw_url)?;
+            let raw_url: String = java_string.into();
+            Ok(classify_url(&raw_url))
+        })
+        .resolve::<jni::errors::LogErrorAndDefault>()
 }
 
 #[cfg(test)]
