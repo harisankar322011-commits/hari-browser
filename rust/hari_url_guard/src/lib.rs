@@ -129,8 +129,7 @@ pub extern "system" fn Java_com_haricalcx_haribrowser_security_RustUrlNativeBrid
     // JNI errors and panics are logged and mapped to jint::default() (INVALID).
     unowned_env
         .with_env(|env| -> jni::errors::Result<jint> {
-            let java_string = env.get_string(&raw_url)?;
-            let raw_url: String = java_string.into();
+            let raw_url = raw_url.try_to_string(env)?;
             Ok(classify_url(&raw_url))
         })
         .resolve::<jni::errors::LogErrorAndDefault>()
