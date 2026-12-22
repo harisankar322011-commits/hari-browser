@@ -7,7 +7,9 @@ on:
       - engineering/kotlin-rust-integration-2026-10-25
       - security/strict-url-guard-2026-10-25
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - dependabot/cargo/rust/hari_url_guard/jni-eq-0.22.4
   workflow_dispatch:
 
 permissions:
