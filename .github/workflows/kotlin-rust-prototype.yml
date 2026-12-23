@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - dependabot/cargo/rust/hari_url_guard/jni-eq-0.22.4
+      - jni-device-smoke-2026-12-22
   workflow_dispatch:
 
 permissions:
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   test-and-build:
     name: Test Kotlin and build Rust Android library
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Check out source
