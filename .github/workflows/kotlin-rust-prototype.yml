@@ -80,6 +80,9 @@ jobs:
           done
           unzip -tq "$apk"
 
+      - name: Test emulator diagnostic fallbacks
+        run: bash tools/ci/test-android-emulator-diagnostics.sh
+
       - name: Run JNI instrumentation tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
