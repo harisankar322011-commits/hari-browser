@@ -10,7 +10,12 @@ section() { printf '\n## %s\n' "$1" >> "$output_file"; }
 record() {
   local label="$1"; shift
   section "$label"
-  if ! command -v "$1" >/dev/null 2>&1; then
+  if [[ "$1" == */* ]]; then
+    if [[ ! -x "$1" ]]; then
+      printf 'unavailable: executable not found: %s\n' "$1" >> "$output_file"
+      return 0
+    fi
+  elif ! command -v "$1" >/dev/null 2>&1; then
     printf 'unavailable: %s not found\n' "$1" >> "$output_file"
     return 0
   fi
@@ -31,11 +36,28 @@ record() {
   printf 'android_sdk_root_configured: %s\n' "${ANDROID_SDK_ROOT:+yes}"
 } >> "$output_file"
 
+emulator_bin="$(command -v emulator 2>/dev/null || true)"
+if [[ -z "$emulator_bin" ]]; then
+  for sdk_root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+    if [[ -n "$sdk_root" && -x "$sdk_root/emulator/emulator" ]]; then
+      emulator_bin="$sdk_root/emulator/emulator"
+      break
+    fi
+  done
+fi
+
 record "ADB device state" adb devices -l
 record "ADB server version" adb version
-record "Available AVD definitions" emulator -list-avds
-record "Emulator binary version" emulator -version
-record "Emulator process presence" pgrep -x -a emulator
+if [[ -n "$emulator_bin" ]]; then
+  record "Available AVD definitions" "$emulator_bin" -list-avds
+  record "Emulator binary version" "$emulator_bin" -version
+else
+  section "Available AVD definitions"
+  printf 'unavailable: emulator binary not found in PATH or configured Android SDK roots\n' >> "$output_file"
+  section "Emulator binary version"
+  printf 'unavailable: emulator binary not found in PATH or configured Android SDK roots\n' >> "$output_file"
+fi
+record "Emulator process presence" pgrep -a -f '(^|/)(emulator|qemu-system[^ ]*)'
 record "Disk availability" df -h /
 
 if command -v adb >/dev/null 2>&1; then
