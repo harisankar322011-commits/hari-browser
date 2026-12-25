@@ -57,7 +57,7 @@ else
   section "Emulator binary version"
   printf 'unavailable: emulator binary not found in PATH or configured Android SDK roots\n' >> "$output_file"
 fi
-record "Emulator process presence" pgrep -a -f '(^|/)(emulator|qemu-system[^ ]*)'
+record "Emulator process IDs" bash -c 'pgrep -x emulator || true; pgrep -x qemu-system-x86_64 || true; pgrep -x qemu-system-x86_64-headless || true'
 record "Disk availability" df -h /
 
 if command -v adb >/dev/null 2>&1; then
