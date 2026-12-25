@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 PATH=/usr/bin:/bin bash "$script" "$tmp/missing/report.txt"
 grep -q 'adb not found' "$tmp/missing/report.txt"
-grep -q 'emulator not found' "$tmp/missing/report.txt"
+grep -q 'emulator binary not found' "$tmp/missing/report.txt"
 
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/adb" <<'ADB'
@@ -23,7 +23,7 @@ ADB
 chmod +x "$tmp/bin/adb"
 PATH="$tmp/bin:/usr/bin:/bin" bash "$script" "$tmp/offline/report.txt"
 grep -q 'emulator-5554 offline' "$tmp/offline/report.txt"
-grep -q 'emulator not found' "$tmp/offline/report.txt"
+grep -q 'emulator binary not found' "$tmp/offline/report.txt"
 
 mkdir -p "$tmp/sdk/emulator"
 cat > "$tmp/sdk/emulator/emulator" <<'EMULATOR'
