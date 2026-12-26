@@ -10,6 +10,8 @@ on:
     branches:
       - main
       - dependabot/cargo/rust/hari_url_guard/jni-eq-0.22.4
+      - jni-device-smoke-2026-12-22
+      - ci/android-emulator-diagnostics-2026-12-25
   workflow_dispatch:
 
 permissions:
@@ -22,7 +24,7 @@ concurrency:
 jobs:
   test-and-build:
     name: Test Kotlin and build Rust Android library
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Check out source
@@ -79,6 +81,9 @@ jobs:
           done
           unzip -tq "$apk"
 
+      - name: Test emulator diagnostic fallbacks
+        run: bash tools/ci/test-android-emulator-diagnostics.sh
+
       - name: Run JNI instrumentation tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -89,3 +94,19 @@ jobs:
           disable-animations: true
           emulator-options: '-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect'
           script: ./gradlew --no-daemon connectedDebugAndroidTest -PenableRustNativeBuild=true
+
+      - name: Diagnose Android emulator after failure
+        if: failure()
+        shell: bash
+        run: |
+          bash tools/ci/android-emulator-diagnostics.sh android-emulator-diagnostics.txt
+          cat android-emulator-diagnostics.txt
+
+      - name: Upload emulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-diagnostics-${{ github.run_id }}
+          path: android-emulator-diagnostics.txt
+          if-no-files-found: warn
+          retention-days: 7
