@@ -87,6 +87,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libpulse0
+          dpkg-query -s libpulse0 | grep -F "Status: install ok installed"
           qemu_bin="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           test -x "$qemu_bin"
           ldd "$qemu_bin" | tee /tmp/hari-qemu-linkage.txt
