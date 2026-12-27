@@ -11,6 +11,7 @@ on:
       - main
       - dependabot/cargo/rust/hari_url_guard/jni-eq-0.22.4
       - jni-device-smoke-2026-12-22
+      - ci/fix-emulator-libpulse-2026-12-26
   workflow_dispatch:
 
 permissions:
