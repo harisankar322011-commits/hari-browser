@@ -5,7 +5,7 @@ script="$(cd "$(dirname "$0")" && pwd)/android-emulator-diagnostics.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-PATH=/usr/bin:/bin bash "$script" "$tmp/missing/report.txt"
+env -u ANDROID_HOME -u ANDROID_SDK_ROOT PATH=/usr/bin:/bin bash "$script" "$tmp/missing/report.txt"
 grep -q 'adb not found' "$tmp/missing/report.txt"
 grep -q 'emulator binary not found' "$tmp/missing/report.txt"
 
@@ -21,7 +21,7 @@ else
 fi
 ADB
 chmod +x "$tmp/bin/adb"
-PATH="$tmp/bin:/usr/bin:/bin" bash "$script" "$tmp/offline/report.txt"
+env -u ANDROID_HOME -u ANDROID_SDK_ROOT PATH="$tmp/bin:/usr/bin:/bin" bash "$script" "$tmp/offline/report.txt"
 grep -q 'emulator-5554 offline' "$tmp/offline/report.txt"
 grep -q 'emulator binary not found' "$tmp/offline/report.txt"
 
