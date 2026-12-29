@@ -33,20 +33,21 @@ final class TabSessionStore {
     static String encode(List<String> urls, int selectedIndex) {
         JSONArray array = new JSONArray();
         int count = 0;
+        int safeIndex = -1;
         if (urls != null) {
-            for (String url : urls) {
-                if (count >= MAX_TABS) break;
-                if (url == null || url.isEmpty()) {
-                    array.put("");
-                    count++;
-                } else if (isSafeHttpsUrl(url)) {
-                    array.put(url);
-                    count++;
-                }
+            for (int index = 0; index < urls.size() && count < MAX_TABS; index++) {
+                String url = urls.get(index);
+                if (url != null && !url.isEmpty() && !isSafeHttpsUrl(url)) continue;
+                if (index == selectedIndex) safeIndex = array.length();
+                array.put(url == null ? "" : url);
+                count++;
             }
         }
-        int safeIndex = array.length() == 0 ? 0 :
-                Math.max(0, Math.min(selectedIndex, array.length() - 1));
+        if (array.length() == 0) {
+            safeIndex = 0;
+        } else if (safeIndex < 0) {
+            safeIndex = Math.max(0, Math.min(selectedIndex, array.length() - 1));
+        }
         JSONArray payload = new JSONArray();
         payload.put(array);
         payload.put(safeIndex);
