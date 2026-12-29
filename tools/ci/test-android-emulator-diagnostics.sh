@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Build a minimal PATH so hosted-runner Android SDK tools cannot leak into fixtures.
 mkdir -p "$tmp/tools"
-for tool in bash date df head mkdir pgrep sed timeout uname awk; do
+for tool in bash date df dirname head mkdir pgrep sed timeout uname awk; do
   tool_path="$(command -v "$tool")"
   ln -s "$tool_path" "$tmp/tools/$tool"
 done
