@@ -18,6 +18,15 @@ public final class TabSessionStoreTest {
     }
 
     @Test
+    public void preservesSelectedTabWhenEarlierUnsafeUrlIsFiltered() {
+        List<String> urls = Arrays.asList("http://insecure.example", "https://one.example", "https://two.example");
+        TabSessionStore.Session session = TabSessionStore.decode(TabSessionStore.encode(urls, 1));
+        assertEquals(Arrays.asList("https://one.example", "https://two.example"), session.urls);
+        assertEquals(0, session.selectedIndex);
+        assertEquals(1, TabSessionStore.decode(TabSessionStore.encode(urls, 2)).selectedIndex);
+    }
+
+    @Test
     public void rejectsDangerousSchemesAndCredentials() {
         for (String url : Arrays.asList("http://example.com", "file:///secret",
                 "javascript:alert(1)", "https://user:pass@example.com", "https:///missing-host")) {
