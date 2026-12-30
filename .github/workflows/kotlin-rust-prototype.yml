@@ -105,6 +105,16 @@ jobs:
             exit 1
           fi
 
+      - name: Enable TCG fallback when KVM is unavailable
+        shell: bash
+        run: |
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "KVM is unavailable to this runner; enabling Android emulator TCG fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          else
+            echo "KVM is available; hardware CPU acceleration can be used."
+          fi
+
       - name: Run JNI instrumentation tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
