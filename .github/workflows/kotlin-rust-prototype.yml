@@ -11,6 +11,7 @@ on:
       - main
       - dependabot/cargo/rust/hari_url_guard/jni-eq-0.22.4
       - jni-device-smoke-2026-12-22
+      - ci/fix-emulator-libpulse-2026-12-26
   workflow_dispatch:
 
 permissions:
@@ -53,7 +54,7 @@ jobs:
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 emulator'
 
       - name: Set explicit Android NDK path
         run: echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
@@ -89,11 +90,29 @@ jobs:
           sudo apt-get install --yes --no-install-recommends libpulse0
           dpkg-query -s libpulse0 | grep -F "Status: install ok installed"
           qemu_bin="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          emulator_lib64="$ANDROID_HOME/emulator/lib64"
+          emulator_qt_lib="$emulator_lib64/qt/lib"
           test -x "$qemu_bin"
-          ldd "$qemu_bin" | tee /tmp/hari-qemu-linkage.txt
+          test -d "$emulator_lib64"
+          test -d "$emulator_qt_lib"
+          # QEMU's bundled Android/Qt libraries are resolved from the SDK's
+          # private library directories by the emulator launcher. Reproduce
+          # that runtime search path for this standalone ldd preflight.
+          LD_LIBRARY_PATH="$emulator_lib64:$emulator_qt_lib:$emulator_lib64/gles_swiftshader${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            ldd "$qemu_bin" | tee /tmp/hari-qemu-linkage.txt
           if grep -Fq "not found" /tmp/hari-qemu-linkage.txt; then
             echo "Unresolved QEMU host shared-library dependency" >&2
             exit 1
+          fi
+
+      - name: Enable TCG fallback when KVM is unavailable
+        shell: bash
+        run: |
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "KVM is unavailable to this runner; enabling Android emulator TCG fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          else
+            echo "KVM is available; hardware CPU acceleration can be used."
           fi
 
       - name: Run JNI instrumentation tests on Android emulator
