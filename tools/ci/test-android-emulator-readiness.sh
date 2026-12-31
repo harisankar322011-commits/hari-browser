@@ -35,7 +35,7 @@ esac
 ADB
 chmod +x "$tmp/bin/adb"
 
-bash "$root/android-emulator-readiness.sh" 36 1
+HARI_ADB="$tmp/bin/adb" bash "$root/android-emulator-readiness.sh" 36 1
 if HARI_ADB="$tmp/bin/adb" HARI_FAKE_API=35 bash "$root/android-emulator-readiness.sh" 36 1; then
   echo "Expected API mismatch to fail" >&2
   exit 1
