@@ -341,7 +341,10 @@ impl CompoundSelector {
                     actual == expected
                 }
             })
-        }) && self.attributes.iter().all(|attribute| attribute.matches(node))
+        }) && self
+            .attributes
+            .iter()
+            .all(|attribute| attribute.matches(node))
     }
 
     /// CSS specificity tuple: (IDs, classes/attributes, type selectors).
