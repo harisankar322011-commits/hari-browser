@@ -12,11 +12,21 @@ shift 2
 case "$1" in
   get-state) echo "${HARI_FAKE_STATE:-device}" ;;
   shell)
-    case "$2 $3" in
-      "getprop sys.boot_completed") echo "${HARI_FAKE_BOOT:-1}" ;;
-      "getprop ro.build.version.sdk") echo "${HARI_FAKE_API:-36}" ;;
-      "service check package") echo "Service package: ${HARI_FAKE_PACKAGE:-found}" ;;
-      "service check activity") echo "Service activity: ${HARI_FAKE_ACTIVITY:-found}" ;;
+    case "$2" in
+      getprop)
+        case "$3" in
+          sys.boot_completed) echo "${HARI_FAKE_BOOT:-1}" ;;
+          ro.build.version.sdk) echo "${HARI_FAKE_API:-36}" ;;
+          *) exit 2 ;;
+        esac
+        ;;
+      service)
+        case "$3 $4" in
+          "check package") echo "Service package: ${HARI_FAKE_PACKAGE:-found}" ;;
+          "check activity") echo "Service activity: ${HARI_FAKE_ACTIVITY:-found}" ;;
+          *) exit 2 ;;
+        esac
+        ;;
       *) exit 2 ;;
     esac
     ;;
