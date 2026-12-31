@@ -4,8 +4,10 @@
 //! cascade or layout engine. Inline runs use fixed character-width metrics; it
 //! does not paint pixels, shape fonts, load fonts, or collapse whitespace. Its
 //! bounded selector subset supports type, universal, class, ID, compound,
-//! descendant, child, bounded comma-separated lists, and limited presence/exact-value
-//! attribute selectors. Sibling combinators and pseudo-classes are unsupported.
+//! descendant, child, bounded comma-separated lists, limited presence/exact-value
+//! attribute selectors, and the structural pseudo-classes `:first-child`,
+//! `:last-child`, and `:only-child`. Sibling combinators and all other
+//! pseudo-classes are unsupported.
 
 use hari_engine_dom::{
     DoctypeMode, DocumentState, DomDocument, DomError, DomNode, NodeId, NodeKind,
@@ -119,6 +121,29 @@ struct ElementStyle {
     background_color: Option<[u8; 4]>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StructuralPseudoClass {
+    First,
+    Last,
+    Only,
+}
+
+impl StructuralPseudoClass {
+    /// Parses a bounded structural pseudo-class name (ASCII case-insensitive).
+    /// Functional forms such as `:nth-child()` and pseudo-elements are rejected.
+    fn parse(name: &str) -> Result<Self, CssError> {
+        if name.eq_ignore_ascii_case("first-child") {
+            Ok(Self::First)
+        } else if name.eq_ignore_ascii_case("last-child") {
+            Ok(Self::Last)
+        } else if name.eq_ignore_ascii_case("only-child") {
+            Ok(Self::Only)
+        } else {
+            Err(CssError::UnsupportedSelector)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AttributeSelector {
     name: String,
@@ -218,6 +243,7 @@ struct CompoundSelector {
     id: Option<String>,
     classes: Vec<String>,
     attributes: Vec<AttributeSelector>,
+    structural_pseudo_classes: Vec<StructuralPseudoClass>,
 }
 
 impl CompoundSelector {
@@ -233,6 +259,7 @@ impl CompoundSelector {
         let mut id = None;
         let mut classes = Vec::new();
         let mut attributes = Vec::new();
+        let mut structural_pseudo_classes = Vec::new();
 
         if bytes[0] == b'*' {
             index = 1;
@@ -280,12 +307,33 @@ impl CompoundSelector {
                         _ => return Err(CssError::UnsupportedSelector),
                     }
                 }
+                b':' => {
+                    index += 1;
+                    // Pseudo-elements (::name) are unsupported.
+                    if index < bytes.len() && bytes[index] == b':' {
+                        return Err(CssError::UnsupportedSelector);
+                    }
+                    let start = index;
+                    while index < bytes.len() && is_selector_identifier_byte(bytes[index]) {
+                        index += 1;
+                    }
+                    let name_length = index - start;
+                    if name_length == 0 || name_length > HARD_MAX_CSS_SELECTOR_IDENTIFIER_BYTES {
+                        return Err(CssError::UnsupportedSelector);
+                    }
+                    let pseudo = StructuralPseudoClass::parse(&source[start..index])?;
+                    structural_pseudo_classes.push(pseudo);
+                }
                 _ => return Err(CssError::UnsupportedSelector),
             }
 
             let id_parts = usize::from(id.is_some());
             let type_parts = usize::from(tag_name.is_some());
-            if classes.len() + attributes.len() + id_parts + type_parts
+            if classes.len()
+                + attributes.len()
+                + structural_pseudo_classes.len()
+                + id_parts
+                + type_parts
                 > HARD_MAX_CSS_SELECTOR_PARTS
             {
                 return Err(CssError::UnsupportedSelector);
@@ -296,6 +344,7 @@ impl CompoundSelector {
             && id.is_none()
             && classes.is_empty()
             && attributes.is_empty()
+            && structural_pseudo_classes.is_empty()
             && bytes[0] != b'*'
         {
             return Err(CssError::UnsupportedSelector);
@@ -306,10 +355,18 @@ impl CompoundSelector {
             id,
             classes,
             attributes,
+            structural_pseudo_classes,
         })
     }
 
-    fn matches(&self, tag_name: &str, node: &DomNode, quirks_mode: bool) -> bool {
+    fn matches(&self, document: &DomDocument, node_id: NodeId, quirks_mode: bool) -> bool {
+        let Ok(node) = document.node(node_id) else {
+            return false;
+        };
+        let Some(tag_name) = node.tag_name() else {
+            return false;
+        };
+
         if self
             .tag_name
             .as_deref()
@@ -333,7 +390,7 @@ impl CompoundSelector {
         }
 
         let class_attribute = node.attribute("class").unwrap_or_default();
-        self.classes.iter().all(|expected| {
+        let classes_match = self.classes.iter().all(|expected| {
             class_attribute.split_ascii_whitespace().any(|actual| {
                 if quirks_mode {
                     actual.eq_ignore_ascii_case(expected)
@@ -341,22 +398,75 @@ impl CompoundSelector {
                     actual == expected
                 }
             })
-        }) && self
-            .attributes
+        });
+        if !classes_match
+            || !self
+                .attributes
+                .iter()
+                .all(|attribute| attribute.matches(node))
+        {
+            return false;
+        }
+
+        self.structural_pseudo_classes
             .iter()
-            .all(|attribute| attribute.matches(node))
+            .all(|pseudo| matches_structural_pseudo_class(document, node_id, *pseudo))
     }
 
-    /// CSS specificity tuple: (IDs, classes/attributes, type selectors).
+    /// CSS specificity tuple: (IDs, classes/attributes/pseudo-classes, type selectors).
     fn specificity(&self) -> (u8, u8, u8) {
         (
             u8::from(self.id.is_some()),
             self.classes
                 .len()
                 .saturating_add(self.attributes.len())
+                .saturating_add(self.structural_pseudo_classes.len())
                 .min(u8::MAX as usize) as u8,
             u8::from(self.tag_name.is_some()),
         )
+    }
+}
+
+/// Evaluates a structural pseudo-class by examining element siblings only.
+/// Non-element nodes (text, comments, doctypes) are ignored when determining
+/// child positions. The parent must be an element node, matching CSS semantics.
+fn matches_structural_pseudo_class(
+    document: &DomDocument,
+    node_id: NodeId,
+    pseudo: StructuralPseudoClass,
+) -> bool {
+    let Ok(node) = document.node(node_id) else {
+        return false;
+    };
+    let Some(parent_id) = node.parent() else {
+        return false;
+    };
+    let Ok(parent) = document.node(parent_id) else {
+        return false;
+    };
+    if !matches!(parent.kind(), NodeKind::Element { .. }) {
+        return false;
+    }
+
+    let mut element_count = 0usize;
+    let mut first_element = None;
+    let mut last_element = None;
+    for child_id in parent.children() {
+        if let Ok(child) = document.node(*child_id)
+            && matches!(child.kind(), NodeKind::Element { .. })
+        {
+            element_count += 1;
+            if first_element.is_none() {
+                first_element = Some(*child_id);
+            }
+            last_element = Some(*child_id);
+        }
+    }
+
+    match pseudo {
+        StructuralPseudoClass::First => first_element == Some(node_id),
+        StructuralPseudoClass::Last => last_element == Some(node_id),
+        StructuralPseudoClass::Only => element_count == 1 && first_element == Some(node_id),
     }
 }
 
@@ -403,7 +513,9 @@ struct Selector {
 
 impl Selector {
     /// Parses a bounded chain of compound selectors joined by descendant or child combinators.
-    /// Only presence and exact-value attribute selectors are supported; pseudo-classes and sibling combinators are not.
+    /// Supports presence and exact-value attribute selectors and the structural
+    /// pseudo-classes `:first-child`, `:last-child`, and `:only-child`.
+    /// Other pseudo-classes and sibling combinators are rejected.
     fn parse(source: &str) -> Result<Self, CssError> {
         if source.is_empty() || source.len() > HARD_MAX_CSS_SELECTOR_BYTES {
             return Err(CssError::UnsupportedSelector);
@@ -481,20 +593,14 @@ impl Selector {
         index: usize,
         quirks_mode: bool,
     ) -> bool {
-        let Ok(node) = document.node(node_id) else {
-            return false;
-        };
-        let Some(tag_name) = node.tag_name() else {
-            return false;
-        };
-        if !self.compounds[index].matches(tag_name, node, quirks_mode) {
+        if !self.compounds[index].matches(document, node_id, quirks_mode) {
             return false;
         }
         if index == 0 {
             return true;
         }
 
-        let mut ancestor = node.parent();
+        let mut ancestor = document.node(node_id).ok().and_then(|n| n.parent());
         match self.combinators[index - 1] {
             SelectorCombinator::Child => ancestor.is_some_and(|parent_id| {
                 self.matches_from(document, parent_id, index - 1, quirks_mode)
@@ -628,8 +734,9 @@ pub struct StyleSheet {
 }
 
 impl StyleSheet {
-    /// Parses bounded compound/descendant/child selectors, comma-separated selector lists, and limited attribute selectors,
-    /// and a small set of pixel/color declarations.
+    /// Parses bounded compound/descendant/child selectors, comma-separated selector lists,
+    /// limited attribute selectors, and the structural pseudo-classes `:first-child`,
+    /// `:last-child`, and `:only-child`, plus a small set of pixel/color declarations.
     ///
     /// Supported declarations: `display: block|none`, `width: Npx`,
     /// `height: Npx`, `margin: Npx`, `color`, and `background-color` using
@@ -1490,8 +1597,19 @@ mod tests {
                 "selector should be rejected: {invalid}"
             );
         }
+        assert!(Selector::parse("p:first-child").is_ok());
+        assert!(Selector::parse("p:last-child").is_ok());
+        assert!(Selector::parse("p:only-child").is_ok());
         assert_eq!(
-            Selector::parse("p:first-child"),
+            Selector::parse("p:hover"),
+            Err(CssError::UnsupportedSelector)
+        );
+        assert_eq!(
+            Selector::parse("p:nth-child(2)"),
+            Err(CssError::UnsupportedSelector)
+        );
+        assert_eq!(
+            Selector::parse("p::first-child"),
             Err(CssError::UnsupportedSelector)
         );
         assert_eq!(
