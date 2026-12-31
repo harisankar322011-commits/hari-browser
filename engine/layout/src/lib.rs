@@ -4,8 +4,8 @@
 //! cascade or layout engine. Inline runs use fixed character-width metrics; it
 //! does not paint pixels, shape fonts, load fonts, or collapse whitespace. Its
 //! bounded selector subset supports type, universal, class, ID, compound,
-//! descendant, child, and bounded comma-separated selector lists, but not sibling combinators,
-//! bounded presence/exact-value attribute selectors, or pseudo-classes.
+//! descendant, child, bounded comma-separated lists, and limited presence/exact-value
+//! attribute selectors. Sibling combinators and pseudo-classes are unsupported.
 
 use hari_engine_dom::{
     DoctypeMode, DocumentState, DomDocument, DomError, DomNode, NodeId, NodeKind,
@@ -384,6 +384,7 @@ fn find_attribute_selector_end(source: &str, start: usize) -> Result<usize, CssE
     }
     Err(CssError::UnsupportedSelector)
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SelectorCombinator {
     Descendant,
