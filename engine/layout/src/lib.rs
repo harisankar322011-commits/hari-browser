@@ -4,7 +4,8 @@
 //! cascade or layout engine. Inline runs use fixed character-width metrics; it
 //! does not paint pixels, shape fonts, load fonts, or collapse whitespace. Its
 //! bounded selector subset supports type, universal, class, ID, compound,
-//! descendant, and child selectors, but not sibling combinators, attribute selectors, or pseudo-classes.
+//! descendant, child, and bounded comma-separated selector lists, but not sibling combinators,
+//! attribute selectors, or pseudo-classes.
 
 use hari_engine_dom::{
     DoctypeMode, DocumentState, DomDocument, DomError, DomNode, NodeId, NodeKind,
@@ -18,6 +19,7 @@ const HARD_MAX_CSS_SELECTOR_BYTES: usize = 1024;
 const HARD_MAX_CSS_SELECTOR_IDENTIFIER_BYTES: usize = 128;
 const HARD_MAX_CSS_SELECTOR_PARTS: usize = 16;
 const HARD_MAX_CSS_SELECTOR_COMPOUNDS: usize = 16;
+const HARD_MAX_CSS_SELECTOR_LIST_MEMBERS: usize = 16;
 const HARD_MAX_CSS_PX: u32 = 1_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,7 +258,7 @@ struct Selector {
 
 impl Selector {
     /// Parses a bounded chain of compound selectors joined by descendant or child combinators.
-    /// Attribute selectors, pseudo-classes, sibling combinators, and selector lists are unsupported.
+    /// Attribute selectors, pseudo-classes, and sibling combinators are unsupported.
     fn parse(source: &str) -> Result<Self, CssError> {
         if source.is_empty() || source.len() > HARD_MAX_CSS_SELECTOR_BYTES {
             return Err(CssError::UnsupportedSelector);
@@ -389,7 +391,7 @@ fn is_selector_identifier_byte(byte: u8) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StyleRule {
-    selector: Selector,
+    selectors: Vec<Selector>,
     style: ElementStyle,
 }
 
@@ -399,7 +401,8 @@ pub struct StyleSheet {
 }
 
 impl StyleSheet {
-    /// Parses bounded compound/descendant/child selectors and a small set of pixel/color declarations.
+    /// Parses bounded compound/descendant/child selectors, comma-separated selector lists,
+    /// and a small set of pixel/color declarations.
     ///
     /// Supported declarations: `display: block|none`, `width: Npx`,
     /// `height: Npx`, `margin: Npx`, `color`, and `background-color` using
@@ -426,7 +429,17 @@ impl StyleSheet {
             }
 
             let open = remaining.find('{').ok_or(CssError::InvalidRule)?;
-            let selector = Selector::parse(remaining[..open].trim())?;
+            let selector_source = remaining[..open].trim();
+            let mut selectors = Vec::new();
+            for member in selector_source.split(',') {
+                if selectors.len() >= HARD_MAX_CSS_SELECTOR_LIST_MEMBERS {
+                    return Err(CssError::UnsupportedSelector);
+                }
+                selectors.push(Selector::parse(member.trim())?);
+            }
+            if selectors.is_empty() {
+                return Err(CssError::UnsupportedSelector);
+            }
 
             let close = remaining[open + 1..]
                 .find('}')
@@ -466,7 +479,7 @@ impl StyleSheet {
                 }
             }
 
-            rules.push(StyleRule { selector, style });
+            rules.push(StyleRule { selectors, style });
             remaining = remaining[close + 1..].trim();
         }
 
@@ -526,11 +539,13 @@ impl StyleSheet {
             .iter()
             .enumerate()
             .filter_map(|(order, rule)| {
-                rule.selector.matches(document, node_id).then_some((
-                    rule.selector.specificity(),
-                    order,
-                    rule,
-                ))
+                let specificity = rule
+                    .selectors
+                    .iter()
+                    .filter(|selector| selector.matches(document, node_id))
+                    .map(Selector::specificity)
+                    .max()?;
+                Some((specificity, order, rule))
             })
             .collect();
         matching.sort_by_key(|(specificity, order, _)| (*specificity, *order));
