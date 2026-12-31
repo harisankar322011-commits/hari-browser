@@ -4,8 +4,8 @@
 //! cascade or layout engine. Inline runs use fixed character-width metrics; it
 //! does not paint pixels, shape fonts, load fonts, or collapse whitespace. Its
 //! bounded selector subset supports type, universal, class, ID, compound,
-//! descendant, child, and bounded comma-separated selector lists, but not sibling combinators,
-//! attribute selectors, or pseudo-classes.
+//! descendant, child, bounded comma-separated lists, and limited presence/exact-value
+//! attribute selectors. Sibling combinators and pseudo-classes are unsupported.
 
 use hari_engine_dom::{
     DoctypeMode, DocumentState, DomDocument, DomError, DomNode, NodeId, NodeKind,
@@ -120,14 +120,108 @@ struct ElementStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct AttributeSelector {
+    name: String,
+    value: Option<String>,
+}
+
+impl AttributeSelector {
+    /// Supports only presence and exact-value selectors: [name] and [name=value].
+    /// Quoted values may contain spaces and commas, but CSS escapes and flags are unsupported.
+    fn parse(source: &str) -> Result<Self, CssError> {
+        let bytes = source.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() && is_selector_identifier_byte(bytes[index]) {
+            index += 1;
+        }
+        if index == 0 || index > HARD_MAX_CSS_SELECTOR_IDENTIFIER_BYTES {
+            return Err(CssError::UnsupportedSelector);
+        }
+
+        let name = source[..index].to_ascii_lowercase();
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index == bytes.len() {
+            return Ok(Self { name, value: None });
+        }
+        if bytes[index] != b'=' {
+            return Err(CssError::UnsupportedSelector);
+        }
+        index += 1;
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() {
+            return Err(CssError::UnsupportedSelector);
+        }
+
+        let value = if bytes[index] == b'\'' || bytes[index] == b'"' {
+            let quote = bytes[index];
+            index += 1;
+            let value_start = index;
+            while index < bytes.len() && bytes[index] != quote {
+                if bytes[index] == b'\\'
+                    || bytes[index].is_ascii_control()
+                    || matches!(bytes[index], b'{' | b'}')
+                {
+                    return Err(CssError::UnsupportedSelector);
+                }
+                index += 1;
+            }
+            if index >= bytes.len() {
+                return Err(CssError::UnsupportedSelector);
+            }
+            let value = source[value_start..index].to_owned();
+            index += 1;
+            value
+        } else {
+            let value_start = index;
+            while index < bytes.len() && is_selector_identifier_byte(bytes[index]) {
+                index += 1;
+            }
+            if value_start == index {
+                return Err(CssError::UnsupportedSelector);
+            }
+            source[value_start..index].to_owned()
+        };
+
+        if value.len() > HARD_MAX_CSS_SELECTOR_IDENTIFIER_BYTES {
+            return Err(CssError::UnsupportedSelector);
+        }
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index != bytes.len() {
+            return Err(CssError::UnsupportedSelector);
+        }
+
+        Ok(Self {
+            name,
+            value: Some(value),
+        })
+    }
+
+    fn matches(&self, node: &DomNode) -> bool {
+        let Some(actual) = node.attribute(&self.name) else {
+            return false;
+        };
+        self.value
+            .as_deref()
+            .is_none_or(|expected| actual == expected)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct CompoundSelector {
     tag_name: Option<String>,
     id: Option<String>,
     classes: Vec<String>,
+    attributes: Vec<AttributeSelector>,
 }
 
 impl CompoundSelector {
-    /// Parses one compound selector, such as `p.notice#main` or `*.feature`.
+    /// Parses a bounded compound selector such as `p.notice#main[data-kind=feature]`.
     fn parse(source: &str) -> Result<Self, CssError> {
         if source.is_empty() || source.len() > HARD_MAX_CSS_SELECTOR_BYTES {
             return Err(CssError::UnsupportedSelector);
@@ -138,10 +232,11 @@ impl CompoundSelector {
         let mut tag_name = None;
         let mut id = None;
         let mut classes = Vec::new();
+        let mut attributes = Vec::new();
 
         if bytes[0] == b'*' {
             index = 1;
-        } else if bytes[0] != b'.' && bytes[0] != b'#' {
+        } else if bytes[0] != b'.' && bytes[0] != b'#' && bytes[0] != b'[' {
             let start = index;
             while index < bytes.len() && is_selector_identifier_byte(bytes[index]) {
                 index += 1;
@@ -153,41 +248,56 @@ impl CompoundSelector {
         }
 
         while index < bytes.len() {
-            let marker = bytes[index];
-            if marker != b'.' && marker != b'#' {
-                return Err(CssError::UnsupportedSelector);
-            }
-            index += 1;
-            let start = index;
-            while index < bytes.len() && is_selector_identifier_byte(bytes[index]) {
-                index += 1;
-            }
-            let identifier_length = index - start;
-            if identifier_length == 0 || identifier_length > HARD_MAX_CSS_SELECTOR_IDENTIFIER_BYTES
-            {
-                return Err(CssError::UnsupportedSelector);
-            }
-
-            let identifier = source[start..index].to_owned();
-            match marker {
-                b'#' => {
-                    if id.is_some() {
+            match bytes[index] {
+                b'[' => {
+                    let close = find_attribute_selector_end(source, index)?;
+                    attributes.push(AttributeSelector::parse(&source[index + 1..close])?);
+                    index = close + 1;
+                }
+                b'.' | b'#' => {
+                    let marker = bytes[index];
+                    index += 1;
+                    let start = index;
+                    while index < bytes.len() && is_selector_identifier_byte(bytes[index]) {
+                        index += 1;
+                    }
+                    let identifier_length = index - start;
+                    if identifier_length == 0
+                        || identifier_length > HARD_MAX_CSS_SELECTOR_IDENTIFIER_BYTES
+                    {
                         return Err(CssError::UnsupportedSelector);
                     }
-                    id = Some(identifier);
+
+                    let identifier = source[start..index].to_owned();
+                    match marker {
+                        b'#' => {
+                            if id.is_some() {
+                                return Err(CssError::UnsupportedSelector);
+                            }
+                            id = Some(identifier);
+                        }
+                        b'.' => classes.push(identifier),
+                        _ => return Err(CssError::UnsupportedSelector),
+                    }
                 }
-                b'.' => classes.push(identifier),
                 _ => return Err(CssError::UnsupportedSelector),
             }
 
-            let id_parts = if id.is_some() { 1 } else { 0 };
-            let type_parts = if tag_name.is_some() { 1 } else { 0 };
-            if classes.len() + id_parts + type_parts > HARD_MAX_CSS_SELECTOR_PARTS {
+            let id_parts = usize::from(id.is_some());
+            let type_parts = usize::from(tag_name.is_some());
+            if classes.len() + attributes.len() + id_parts + type_parts
+                > HARD_MAX_CSS_SELECTOR_PARTS
+            {
                 return Err(CssError::UnsupportedSelector);
             }
         }
 
-        if tag_name.is_none() && id.is_none() && classes.is_empty() && bytes[0] != b'*' {
+        if tag_name.is_none()
+            && id.is_none()
+            && classes.is_empty()
+            && attributes.is_empty()
+            && bytes[0] != b'*'
+        {
             return Err(CssError::UnsupportedSelector);
         }
 
@@ -195,6 +305,7 @@ impl CompoundSelector {
             tag_name,
             id,
             classes,
+            attributes,
         })
     }
 
@@ -230,17 +341,51 @@ impl CompoundSelector {
                     actual == expected
                 }
             })
-        })
+        }) && self
+            .attributes
+            .iter()
+            .all(|attribute| attribute.matches(node))
     }
 
-    /// CSS specificity tuple: (IDs, classes, type selectors).
+    /// CSS specificity tuple: (IDs, classes/attributes, type selectors).
     fn specificity(&self) -> (u8, u8, u8) {
         (
             u8::from(self.id.is_some()),
-            self.classes.len().min(u8::MAX as usize) as u8,
+            self.classes
+                .len()
+                .saturating_add(self.attributes.len())
+                .min(u8::MAX as usize) as u8,
             u8::from(self.tag_name.is_some()),
         )
     }
+}
+
+/// Returns the closing bracket for one attribute selector, ignoring a quoted `]`.
+fn find_attribute_selector_end(source: &str, start: usize) -> Result<usize, CssError> {
+    let bytes = source.as_bytes();
+    if bytes.get(start) != Some(&b'[') {
+        return Err(CssError::UnsupportedSelector);
+    }
+
+    let mut quote = None;
+    let mut index = start + 1;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(active_quote) = quote {
+            if byte == active_quote {
+                quote = None;
+            }
+        } else {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'[' => return Err(CssError::UnsupportedSelector),
+                b']' => return Ok(index),
+                _ => {}
+            }
+        }
+        index += 1;
+    }
+    Err(CssError::UnsupportedSelector)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,7 +403,7 @@ struct Selector {
 
 impl Selector {
     /// Parses a bounded chain of compound selectors joined by descendant or child combinators.
-    /// Attribute selectors, pseudo-classes, and sibling combinators are unsupported.
+    /// Only presence and exact-value attribute selectors are supported; pseudo-classes and sibling combinators are not.
     fn parse(source: &str) -> Result<Self, CssError> {
         if source.is_empty() || source.len() > HARD_MAX_CSS_SELECTOR_BYTES {
             return Err(CssError::UnsupportedSelector);
@@ -303,10 +448,7 @@ impl Selector {
             }
 
             let compound_start = index;
-            while index < bytes.len() && !bytes[index].is_ascii_whitespace() && bytes[index] != b'>'
-            {
-                index += 1;
-            }
+            index = find_selector_compound_end(source, compound_start)?;
             if compound_start == index {
                 return Err(CssError::UnsupportedSelector);
             }
@@ -389,6 +531,91 @@ fn is_selector_identifier_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
 }
 
+/// Finds the end of a compound selector without treating quoted attribute-value spaces
+/// or child-combinator characters as selector boundaries.
+fn find_selector_compound_end(source: &str, start: usize) -> Result<usize, CssError> {
+    let bytes = source.as_bytes();
+    let mut in_attribute = false;
+    let mut quote = None;
+    let mut index = start;
+
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(active_quote) = quote {
+            if byte == active_quote {
+                quote = None;
+            }
+        } else if in_attribute {
+            if byte == 39 || byte == 34 {
+                quote = Some(byte);
+            } else {
+                match byte {
+                    b'[' => return Err(CssError::UnsupportedSelector),
+                    b']' => in_attribute = false,
+                    _ => {}
+                }
+            }
+        } else {
+            match byte {
+                b'[' => in_attribute = true,
+                b']' => return Err(CssError::UnsupportedSelector),
+                b'>' => break,
+                value if value.is_ascii_whitespace() => break,
+                _ => {}
+            }
+        }
+        index += 1;
+    }
+
+    if in_attribute || quote.is_some() {
+        return Err(CssError::UnsupportedSelector);
+    }
+    Ok(index)
+}
+
+/// Splits a selector list only at commas outside attribute brackets and quoted values.
+fn split_selector_list(source: &str) -> Result<Vec<&str>, CssError> {
+    let bytes = source.as_bytes();
+    let mut members = Vec::new();
+    let mut member_start = 0usize;
+    let mut in_attribute = false;
+    let mut quote = None;
+
+    for (index, byte) in bytes.iter().copied().enumerate() {
+        if let Some(active_quote) = quote {
+            if byte == active_quote {
+                quote = None;
+            }
+        } else if in_attribute {
+            if byte == 39 || byte == 34 {
+                quote = Some(byte);
+            } else {
+                match byte {
+                    b'[' => return Err(CssError::UnsupportedSelector),
+                    b']' => in_attribute = false,
+                    _ => {}
+                }
+            }
+        } else {
+            match byte {
+                b'[' => in_attribute = true,
+                b']' => return Err(CssError::UnsupportedSelector),
+                b',' => {
+                    members.push(&source[member_start..index]);
+                    member_start = index + 1;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if in_attribute || quote.is_some() {
+        return Err(CssError::UnsupportedSelector);
+    }
+    members.push(&source[member_start..]);
+    Ok(members)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StyleRule {
     selectors: Vec<Selector>,
@@ -401,7 +628,7 @@ pub struct StyleSheet {
 }
 
 impl StyleSheet {
-    /// Parses bounded compound/descendant/child selectors, comma-separated selector lists,
+    /// Parses bounded compound/descendant/child selectors, comma-separated selector lists, and limited attribute selectors,
     /// and a small set of pixel/color declarations.
     ///
     /// Supported declarations: `display: block|none`, `width: Npx`,
@@ -431,7 +658,7 @@ impl StyleSheet {
             let open = remaining.find('{').ok_or(CssError::InvalidRule)?;
             let selector_source = remaining[..open].trim();
             let mut selectors = Vec::new();
-            for member in selector_source.split(',') {
+            for member in split_selector_list(selector_source)? {
                 if selectors.len() >= HARD_MAX_CSS_SELECTOR_LIST_MEMBERS {
                     return Err(CssError::UnsupportedSelector);
                 }
