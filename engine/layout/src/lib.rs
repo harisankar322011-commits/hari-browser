@@ -543,11 +543,14 @@ fn find_selector_compound_end(source: &str, start: usize) -> Result<usize, CssEr
                 quote = None;
             }
         } else if in_attribute {
-            match byte {
-                b'\\'' | b'"' => quote = Some(byte),
-                b'[' => return Err(CssError::UnsupportedSelector),
-                b']' => in_attribute = false,
-                _ => {}
+            if byte == 39 || byte == 34 {
+                quote = Some(byte);
+            } else {
+                match byte {
+                    b'[' => return Err(CssError::UnsupportedSelector),
+                    b']' => in_attribute = false,
+                    _ => {}
+                }
             }
         } else {
             match byte {
@@ -581,11 +584,14 @@ fn split_selector_list(source: &str) -> Result<Vec<&str>, CssError> {
                 quote = None;
             }
         } else if in_attribute {
-            match byte {
-                b'\\'' | b'"' => quote = Some(byte),
-                b'[' => return Err(CssError::UnsupportedSelector),
-                b']' => in_attribute = false,
-                _ => {}
+            if byte == 39 || byte == 34 {
+                quote = Some(byte);
+            } else {
+                match byte {
+                    b'[' => return Err(CssError::UnsupportedSelector),
+                    b']' => in_attribute = false,
+                    _ => {}
+                }
             }
         } else {
             match byte {
