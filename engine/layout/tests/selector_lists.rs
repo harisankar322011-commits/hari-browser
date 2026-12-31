@@ -4,10 +4,10 @@ use hari_engine_dom::{DomDocument, DomLimits};
 use hari_engine_layout::{BoxKind, LayoutBox, LayoutOptions, StyleSheet, compute_layout};
 
 fn text_color(layout: &LayoutBox, target: &str) -> Option<[u8; 4]> {
-    if let BoxKind::Text(value) = &layout.kind {
-        if value == target {
-            return layout.text_color;
-        }
+    if let BoxKind::Text(value) = &layout.kind
+        && value == target
+    {
+        return layout.text_color;
     }
 
     layout
