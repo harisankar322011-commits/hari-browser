@@ -25,8 +25,8 @@ for ((attempt = 1; attempt <= max_attempts; attempt++)); do
     fi
 
     if [[ "$boot" == "1" && "$api" == "$expected_api" ]] &&
-       grep -q "found" <<<"$package_service" &&
-       grep -q "found" <<<"$activity_service"; then
+       grep -Eq ':[[:space:]]*found[[:space:]]*$' <<<"$package_service" &&
+       grep -Eq ':[[:space:]]*found[[:space:]]*$' <<<"$activity_service"; then
       echo "Emulator ready: serial=$serial api=$api package/activity services available"
       exit 0
     fi
