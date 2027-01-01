@@ -40,8 +40,12 @@ if HARI_ADB="$tmp/bin/adb" HARI_FAKE_API=35 bash "$root/android-emulator-readine
   echo "Expected API mismatch to fail" >&2
   exit 1
 fi
-if HARI_ADB="$tmp/bin/adb" HARI_FAKE_PACKAGE=missing bash "$root/android-emulator-readiness.sh" 36 1; then
-  echo "Expected missing package service to fail readiness" >&2
+if HARI_ADB="$tmp/bin/adb" HARI_FAKE_PACKAGE="not found" bash "$root/android-emulator-readiness.sh" 36 1; then
+  echo "Expected unavailable package service to fail readiness" >&2
   exit 1
 fi
-echo "3 emulator readiness scenarios passed"
+if HARI_ADB="$tmp/bin/adb" HARI_FAKE_ACTIVITY="not found" bash "$root/android-emulator-readiness.sh" 36 1; then
+  echo "Expected unavailable activity service to fail readiness" >&2
+  exit 1
+fi
+echo "4 emulator readiness scenarios passed"
