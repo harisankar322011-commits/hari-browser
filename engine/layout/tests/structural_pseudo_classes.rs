@@ -220,7 +220,6 @@ fn structural_pseudo_classes_on_root_element_do_not_match() {
     assert_eq!(html_box.text_color, None);
 }
 
-
 #[test]
 fn root_pseudo_class_matches_only_the_document_element() {
     let layout = render(
