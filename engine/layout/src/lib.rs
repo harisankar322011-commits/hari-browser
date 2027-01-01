@@ -6,7 +6,7 @@
 //! bounded selector subset supports type, universal, class, ID, compound,
 //! descendant, child, bounded comma-separated lists, limited presence/exact-value
 //! attribute selectors, and the structural pseudo-classes `:first-child`,
-//! `:last-child`, and `:only-child`. Sibling combinators and all other
+//! `:last-child`, `:only-child`, and `:root`. Sibling combinators and all other
 //! pseudo-classes are unsupported.
 
 use hari_engine_dom::{
@@ -126,6 +126,7 @@ enum StructuralPseudoClass {
     First,
     Last,
     Only,
+    Root,
 }
 
 impl StructuralPseudoClass {
@@ -138,6 +139,8 @@ impl StructuralPseudoClass {
             Ok(Self::Last)
         } else if name.eq_ignore_ascii_case("only-child") {
             Ok(Self::Only)
+        } else if name.eq_ignore_ascii_case("root") {
+            Ok(Self::Root)
         } else {
             Err(CssError::UnsupportedSelector)
         }
@@ -444,6 +447,9 @@ fn matches_structural_pseudo_class(
     let Ok(parent) = document.node(parent_id) else {
         return false;
     };
+    if pseudo == StructuralPseudoClass::Root {
+        return matches!(parent.kind(), NodeKind::Document);
+    }
     if !matches!(parent.kind(), NodeKind::Element { .. }) {
         return false;
     }
@@ -467,6 +473,7 @@ fn matches_structural_pseudo_class(
         StructuralPseudoClass::First => first_element == Some(node_id),
         StructuralPseudoClass::Last => last_element == Some(node_id),
         StructuralPseudoClass::Only => element_count == 1 && first_element == Some(node_id),
+        StructuralPseudoClass::Root => false,
     }
 }
 
@@ -514,7 +521,7 @@ struct Selector {
 impl Selector {
     /// Parses a bounded chain of compound selectors joined by descendant or child combinators.
     /// Supports presence and exact-value attribute selectors and the structural
-    /// pseudo-classes `:first-child`, `:last-child`, and `:only-child`.
+    /// pseudo-classes `:first-child`, `:last-child`, `:only-child`, and `:root`.
     /// Other pseudo-classes and sibling combinators are rejected.
     fn parse(source: &str) -> Result<Self, CssError> {
         if source.is_empty() || source.len() > HARD_MAX_CSS_SELECTOR_BYTES {
