@@ -12,6 +12,7 @@ on:
       - dependabot/cargo/rust/hari_url_guard/jni-eq-0.22.4
       - jni-device-smoke-2026-12-22
       - ci/fix-emulator-libpulse-2026-12-26
+      - ci/install-emulator-sdk-component-2026-12-27
   workflow_dispatch:
 
 permissions:
@@ -82,7 +83,9 @@ jobs:
           unzip -tq "$apk"
 
       - name: Test emulator diagnostic fallbacks
-        run: bash tools/ci/test-android-emulator-diagnostics.sh
+        run: |
+          bash tools/ci/test-android-emulator-diagnostics.sh
+          bash tools/ci/test-android-emulator-readiness.sh
 
       - name: Install Android emulator host runtime dependency
         run: |
@@ -124,7 +127,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: '-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect'
-          script: ./gradlew --no-daemon connectedDebugAndroidTest -PenableRustNativeBuild=true
+          script: |
+            bash tools/ci/android-emulator-readiness.sh 36 90
+            ./gradlew --no-daemon connectedDebugAndroidTest -PenableRustNativeBuild=true
 
       - name: Diagnose Android emulator after failure
         if: failure()
