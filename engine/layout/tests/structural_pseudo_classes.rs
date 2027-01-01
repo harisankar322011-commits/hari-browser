@@ -171,7 +171,6 @@ fn unsupported_and_malformed_pseudo_classes_are_rejected() {
         "p:last-of-type",
         "p:only-of-type",
         "p:empty",
-        "p:root",
         "p::first-child",
         "p::before",
         "p:first-child(",
@@ -219,4 +218,41 @@ fn structural_pseudo_classes_on_root_element_do_not_match() {
         .find(|child| matches!(&child.kind, BoxKind::Element { tag_name } if tag_name == "html"))
         .expect("expected html element box");
     assert_eq!(html_box.text_color, None);
+}
+
+
+#[test]
+fn root_pseudo_class_matches_only_the_document_element() {
+    let layout = render(
+        b"<!doctype html><!--leading comment--><html><body><p>content</p></body></html>",
+        "html { background-color: blue; } html:ROOT { background-color: red; } body:root { background-color: green; }",
+    );
+
+    fn background_of_tag(layout: &LayoutBox, tag: &str) -> Option<[u8; 4]> {
+        if matches!(&layout.kind, BoxKind::Element { tag_name } if tag_name == tag) {
+            return layout.background_color;
+        }
+        layout
+            .children
+            .iter()
+            .find_map(|child| background_of_tag(child, tag))
+    }
+
+    assert_eq!(background_of_tag(&layout, "html"), Some([255, 0, 0, 255]));
+    assert_eq!(background_of_tag(&layout, "body"), None);
+}
+
+#[test]
+fn root_pseudo_class_counts_toward_class_level_specificity() {
+    let layout = render(
+        b"<html><body><p>content</p></body></html>",
+        "html { background-color: blue; } html:root { background-color: red; }",
+    );
+
+    let html = layout
+        .children
+        .iter()
+        .find(|child| matches!(&child.kind, BoxKind::Element { tag_name } if tag_name == "html"))
+        .expect("expected document element");
+    assert_eq!(html.background_color, Some([255, 0, 0, 255]));
 }
