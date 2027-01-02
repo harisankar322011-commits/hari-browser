@@ -263,15 +263,6 @@ fn empty_pseudo_class_matches_elements_without_element_or_text_children() {
         "p:empty { background-color: red; }",
     );
 
-    fn background_for_id(layout: &LayoutBox, id: &str) -> Option<[u8; 4]> {
-        if matches!(&layout.kind, BoxKind::Element { .. }) {
-            // LayoutBox intentionally exposes the tag, not DOM attributes. Identify
-            // the test elements by their stable document-order position instead.
-            let _ = id;
-        }
-        layout.children.iter().find_map(|child| background_for_id(child, id))
-    }
-
     fn element_backgrounds(layout: &LayoutBox, out: &mut Vec<Option<[u8; 4]>>) {
         if matches!(&layout.kind, BoxKind::Element { tag_name } if tag_name == "p") {
             out.push(layout.background_color);
@@ -310,8 +301,12 @@ fn empty_pseudo_class_counts_toward_class_level_specificity() {
 fn empty_pseudo_class_is_case_insensitive_and_rejects_functional_forms() {
     let layout = render(
         b"<main><p></p><p>text</p></main>",
-        "p:EMPTY { color: red; }",
+        "p:EMPTY { background-color: red; }",
     );
-    assert_eq!(text_color(&layout, ""), None);
+    let main = layout.children.first().expect("main element");
+    assert_eq!(
+        main.children.iter().map(|child| child.background_color).collect::<Vec<_>>(),
+        vec![Some([255, 0, 0, 255]), None]
+    );
     assert!(StyleSheet::parse("p:empty(1) { color: red; }").is_err());
 }
