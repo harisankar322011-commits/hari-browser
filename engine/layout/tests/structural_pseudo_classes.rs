@@ -170,7 +170,6 @@ fn unsupported_and_malformed_pseudo_classes_are_rejected() {
         "p:first-of-type",
         "p:last-of-type",
         "p:only-of-type",
-        "p:empty",
         "p::first-child",
         "p::before",
         "p:first-child(",
@@ -254,4 +253,70 @@ fn root_pseudo_class_counts_toward_class_level_specificity() {
         .find(|child| matches!(&child.kind, BoxKind::Element { tag_name } if tag_name == "html"))
         .expect("expected document element");
     assert_eq!(html.background_color, Some([255, 0, 0, 255]));
+}
+
+#[test]
+fn empty_pseudo_class_matches_elements_without_element_or_text_children() {
+    let layout = render(
+        b"<main><p id='empty'></p><p id='comment'><!-- ignored --></p><p id='text'>x</p><p id='space'> </p><p id='child'><span></span></p></main>",
+        "p:empty { background-color: red; }",
+    );
+
+    fn element_backgrounds(layout: &LayoutBox, out: &mut Vec<Option<[u8; 4]>>) {
+        if matches!(&layout.kind, BoxKind::Element { tag_name } if tag_name == "p") {
+            out.push(layout.background_color);
+        }
+        for child in &layout.children {
+            element_backgrounds(child, out);
+        }
+    }
+
+    let mut backgrounds = Vec::new();
+    element_backgrounds(&layout, &mut backgrounds);
+    assert_eq!(
+        backgrounds,
+        vec![
+            Some([255, 0, 0, 255]),
+            Some([255, 0, 0, 255]),
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn empty_pseudo_class_counts_toward_class_level_specificity() {
+    let layout = render(
+        b"<main><p></p></main>",
+        "p { background-color: blue; } p:empty { background-color: red; }",
+    );
+    fn first_tag<'a>(layout: &'a LayoutBox, tag: &str) -> Option<&'a LayoutBox> {
+        if matches!(&layout.kind, BoxKind::Element { tag_name } if tag_name == tag) {
+            return Some(layout);
+        }
+        layout.children.iter().find_map(|child| first_tag(child, tag))
+    }
+    let paragraph = first_tag(&layout, "p").expect("paragraph element");
+    assert_eq!(paragraph.background_color, Some([255, 0, 0, 255]));
+}
+
+#[test]
+fn empty_pseudo_class_is_case_insensitive_and_rejects_functional_forms() {
+    let layout = render(
+        b"<main><p></p><p>text</p></main>",
+        "p:EMPTY { background-color: red; }",
+    );
+    fn element_backgrounds(layout: &LayoutBox, out: &mut Vec<Option<[u8; 4]>>) {
+        if matches!(&layout.kind, BoxKind::Element { tag_name } if tag_name == "p") {
+            out.push(layout.background_color);
+        }
+        for child in &layout.children {
+            element_backgrounds(child, out);
+        }
+    }
+    let mut backgrounds = Vec::new();
+    element_backgrounds(&layout, &mut backgrounds);
+    assert_eq!(backgrounds, vec![Some([255, 0, 0, 255]), None]);
+    assert!(StyleSheet::parse("p:empty(1) { color: red; }").is_err());
 }
