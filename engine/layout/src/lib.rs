@@ -6,7 +6,7 @@
 //! bounded selector subset supports type, universal, class, ID, compound,
 //! descendant, child, bounded comma-separated lists, limited presence/exact-value
 //! attribute selectors, and the structural pseudo-classes `:first-child`,
-//! `:last-child`, `:only-child`, and `:root`. Sibling combinators and all other
+//! `:last-child`, `:only-child`, `:root`, and `:empty`. Sibling combinators and all other
 //! pseudo-classes are unsupported.
 
 use hari_engine_dom::{
@@ -127,6 +127,7 @@ enum StructuralPseudoClass {
     Last,
     Only,
     Root,
+    Empty,
 }
 
 impl StructuralPseudoClass {
@@ -141,6 +142,8 @@ impl StructuralPseudoClass {
             Ok(Self::Only)
         } else if name.eq_ignore_ascii_case("root") {
             Ok(Self::Root)
+        } else if name.eq_ignore_ascii_case("empty") {
+            Ok(Self::Empty)
         } else {
             Err(CssError::UnsupportedSelector)
         }
@@ -450,6 +453,15 @@ fn matches_structural_pseudo_class(
     if pseudo == StructuralPseudoClass::Root {
         return matches!(parent.kind(), NodeKind::Document);
     }
+    if pseudo == StructuralPseudoClass::Empty {
+        // CSS :empty ignores comments, but any text node (including whitespace)
+        // or element child makes the element non-empty.
+        return node.children().iter().all(|child_id| {
+            document.node(*child_id).is_ok_and(|child| {
+                !matches!(child.kind(), NodeKind::Element { .. } | NodeKind::Text(_))
+            })
+        });
+    }
     if !matches!(parent.kind(), NodeKind::Element { .. }) {
         return false;
     }
@@ -473,7 +485,7 @@ fn matches_structural_pseudo_class(
         StructuralPseudoClass::First => first_element == Some(node_id),
         StructuralPseudoClass::Last => last_element == Some(node_id),
         StructuralPseudoClass::Only => element_count == 1 && first_element == Some(node_id),
-        StructuralPseudoClass::Root => false,
+        StructuralPseudoClass::Root | StructuralPseudoClass::Empty => false,
     }
 }
 
